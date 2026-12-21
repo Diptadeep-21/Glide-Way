@@ -1,45 +1,41 @@
 
-import React from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
 
 import Navbar from './components/navbar/Navbar';
 import Footer from './components/footer/Footer';
 import RequireAuth from './components/auth/RequireAuth';
-import BookingSummary from './components/BookingSummary';
 import Login from './components/Login';
 import Signup from './components/Signup';
 import Profile from './components/Profile';
-import DashboardPassenger from './components/DashboardPassenger';
-import DashboardDriver from './components/DashboardDriver';
-import DashboardAdmin from './components/DashboardAdmin';
-import AssignedTrips from './components/AssignedTrips';
-import ManageSchedule from './components/ManageSchedule';
-import EditSchedule from './components/EditSchedule';
-import TrackBooking from './components/TrackBooking';
-import ManageBus from './components/ManageBus';
-import ManageDriver from './components/ManageDriver';
-import ManageRoute from './components/ManageRoute';
 import ForgotPassword from './components/ForgotPassword';
 import ResetPassword from './components/ResetPassword';
-import MyBookings from './components/MyBookings';
-
 import HomeContainer from './pages/home_container/HomeContainer';
 import About from './pages/about/About';
 import Services from './pages/services/Services';
 import Bus from './pages/bus/Bus';
-import Detail from './pages/bus/Detail';
-import Checkout from './pages/checkout/Checkout';
-import TrackBus from './pages/TrackBus';
-import DriverTrack from './pages/DriverTrack';
 import ErrorBoundary from './pages/ErrorBoundary';
 import ErrorBoundaryAdmin from './components/ErrorBoundaryAdmin';
-import ConfirmGroupBooking from './components/ConfirmGroupBooking';
-import GroupChatLink from './components/GroupChatLink';
 
-
-
-
-import { useState, useEffect } from 'react';
+const BookingSummary = lazy(() => import('./components/BookingSummary'));
+const DashboardPassenger = lazy(() => import('./components/DashboardPassenger'));
+const DashboardDriver = lazy(() => import('./components/DashboardDriver'));
+const DashboardAdmin = lazy(() => import('./components/DashboardAdmin'));
+const AssignedTrips = lazy(() => import('./components/AssignedTrips'));
+const ManageSchedule = lazy(() => import('./components/ManageSchedule'));
+const EditSchedule = lazy(() => import('./components/EditSchedule'));
+const TrackBooking = lazy(() => import('./components/TrackBooking'));
+const ManageBus = lazy(() => import('./components/ManageBus'));
+const ManageDriver = lazy(() => import('./components/ManageDriver'));
+const ManageRoute = lazy(() => import('./components/ManageRoute'));
+const MyBookings = lazy(() => import('./components/MyBookings'));
+const Detail = lazy(() => import('./pages/bus/Detail'));
+const Checkout = lazy(() => import('./pages/checkout/Checkout'));
+const TrackBus = lazy(() => import('./pages/TrackBus'));
+const DriverTrack = lazy(() => import('./pages/DriverTrack'));
+const ConfirmGroupBooking = lazy(() => import('./components/ConfirmGroupBooking'));
+const GroupChatLink = lazy(() => import('./components/GroupChatLink'));
 
 function Layout() {
   const location = useLocation();
@@ -66,6 +62,8 @@ function Layout() {
 
       {/* Main content with padding to avoid overlap with fixed Navbar */}
       <main className="flex-1 pt-[8ch]">
+        <Toaster position="top-right" />
+        <Suspense fallback={<div className="flex items-center justify-center py-20 text-neutral-500">Loading...</div>}>
         <Routes>
           <Route path="/" element={<HomeContainer />} />
           <Route path="/login" element={<Login />} />
@@ -210,6 +208,7 @@ function Layout() {
           <Route path="/group-chat/:bookingId/:email" element={<GroupChatLink />} />
 
         </Routes>
+        </Suspense>
       </main>
 
       {/* Always render Footer */}

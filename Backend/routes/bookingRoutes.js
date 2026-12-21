@@ -15,6 +15,8 @@ const {
 const Message = require('../models/Message');
 const GroupMessage = require('../models/GroupMessage'); // New import
 const { subHours, startOfHour, subDays, startOfDay } = require('date-fns');
+const { calculateDynamicFare, getWindowSeats } = require('../utils/fareCalculator');
+const { getRazorpayClient } = require('../config/razorpay');
 
 //Test-email at production
 router.get('/__email-test', authenticate, restrictTo('admin'), async (req, res) => {
@@ -47,170 +49,7 @@ router.get('/__debug-email', authenticate, restrictTo('admin'), (req, res) => {
 
 // Email utility functions imported from utils/email.js
 
-// Get window seats for dynamic fare calculation
-const getWindowSeats = (totalSeats) => {
-  if (totalSeats === 54) {
-    return [...Array.from({ length: 11 }, (_, i) => i + 1), ...Array.from({ length: 10 }, (_, i) => i + 45)];
-  } else if (totalSeats === 45) {
-    return [1, 11, 12, 22, 23, 24, 34, 35, 45];
-  }
-  return [];
-};
-
-// // Calculate dynamic fare
-// const calculateDynamicFare = (baseFare, selectedSeats, bus, travelDate) => {
-//   if (!bus || !bus.totalSeats) return { totalFare: baseFare * selectedSeats.length, breakdown: {} };
-
-//   const { totalSeats, bookedSeats = [], departureTime } = bus;
-//   const availableSeats = totalSeats - bookedSeats.length;
-//   const bookedPercentage = bookedSeats.length / totalSeats;
-//   const availabilityRatio = availableSeats / totalSeats;
-
-//   const demandMultiplier = bookedPercentage > 0.7 ? 1.2 : bookedPercentage > 0.5 ? 1.1 : 1.0;
-//   const departureDate = new Date(departureTime);
-//   const hours = departureDate.getHours();
-//   const isPeakTime = hours >= 17 && hours <= 22;
-//   const timeMultiplier = isPeakTime ? 1.15 : 1.0;
-//   const timeUntilTravel = (new Date(travelDate) - new Date()) / (1000 * 60 * 60);
-//   const urgencyMultiplier = timeUntilTravel < 24 ? 1.1 : 1.0;
-//   const availabilityMultiplier = availabilityRatio < 0.2 ? 1.25 : availabilityRatio < 0.4 ? 1.15 : 1.0;
-
-//   const windowSeats = getWindowSeats(totalSeats);
-//   const windowSeatCount = selectedSeats.filter(seat => windowSeats.includes(seat)).length;
-//   const windowSeatSurcharge = windowSeatCount * 100;
-
-//   const groupSize = selectedSeats.length;
-//   const isGroupBooking = groupSize >= 4; // Define group booking threshold
-//   const groupDiscount = isGroupBooking ? 0.95 : 1.0; // 5% discount for groups
-
-//   const dynamicFarePerSeat = Math.round(
-//     baseFare * demandMultiplier * timeMultiplier * urgencyMultiplier * availabilityMultiplier
-//   );
-//   const totalFare = (dynamicFarePerSeat * selectedSeats.length + windowSeatSurcharge) * groupDiscount;
-
-//   return {
-//     totalFare,
-//     baseFare: baseFare * selectedSeats.length,
-//     dynamicSurcharge: (dynamicFarePerSeat - baseFare) * selectedSeats.length,
-//     windowSeatSurcharge,
-//     groupDiscount: isGroupBooking ? 0.05 : 0, // Track discount applied
-//     breakdown: {
-//       baseFarePerSeat: baseFare,
-//       dynamicFarePerSeat,
-//       windowSeatCount,
-//       demandMultiplier,
-//       timeMultiplier,
-//       urgencyMultiplier,
-//       availabilityMultiplier,
-//       groupDiscount,
-//     },
-//   };
-// };
-
-// Calculate dynamic fare
-const calculateDynamicFare = (baseFare, selectedSeats, bus) => {
-  if (!bus || !bus.totalSeats) {
-    return {
-      totalFare: baseFare * selectedSeats.length,
-      breakdown: {},
-    };
-  }
-
-  const { totalSeats, bookedSeats = [], departureTime } = bus;
-
-  const availableSeats = totalSeats - bookedSeats.length;
-  const bookedPercentage = bookedSeats.length / totalSeats;
-  const availabilityRatio = availableSeats / totalSeats;
-
-  // Demand multiplier
-  const demandMultiplier =
-    bookedPercentage > 0.7
-      ? 1.2
-      : bookedPercentage > 0.5
-      ? 1.1
-      : 1.0;
-
-  // Use departure time (not travelDate) for all time calculations
-  const departure = new Date(departureTime);
-
-  // Get departure hour in IST
-  const departureIST = new Date(
-    departure.toLocaleString("en-US", {
-      timeZone: "Asia/Kolkata",
-    })
-  );
-
-  const hours = departureIST.getHours();
-
-  // Peak hours: 5 PM - 10 PM IST
-  const isPeakTime = hours >= 17 && hours <= 22;
-  const timeMultiplier = isPeakTime ? 1.15 : 1.0;
-
-  // Hours remaining until departure
-  const now = new Date();
-  const timeUntilTravel =
-    (departure.getTime() - now.getTime()) / (1000 * 60 * 60);
-
-  const urgencyMultiplier = timeUntilTravel < 24 ? 1.1 : 1.0;
-
-  // Availability multiplier
-  const availabilityMultiplier =
-    availabilityRatio < 0.2
-      ? 1.25
-      : availabilityRatio < 0.4
-      ? 1.15
-      : 1.0;
-
-  // Window seat surcharge
-  const windowSeats = getWindowSeats(totalSeats);
-
-  const windowSeatCount = selectedSeats.filter((seat) =>
-    windowSeats.includes(seat)
-  ).length;
-
-  const windowSeatSurcharge = windowSeatCount * 100;
-
-  // Group booking discount
-  const groupSize = selectedSeats.length;
-  const isGroupBooking = groupSize >= 4;
-  const groupDiscount = isGroupBooking ? 0.95 : 1.0;
-
-  // Final fare
-  const dynamicFarePerSeat = Math.round(
-    baseFare *
-      demandMultiplier *
-      timeMultiplier *
-      urgencyMultiplier *
-      availabilityMultiplier
-  );
-
-  const totalFare = Math.round(
-    (dynamicFarePerSeat * selectedSeats.length +
-      windowSeatSurcharge) *
-      groupDiscount
-  );
-
-  return {
-    totalFare,
-    baseFare: baseFare * selectedSeats.length,
-    dynamicSurcharge:
-      (dynamicFarePerSeat - baseFare) * selectedSeats.length,
-    windowSeatSurcharge,
-    groupDiscount: isGroupBooking ? 0.05 : 0,
-    breakdown: {
-      baseFarePerSeat: baseFare,
-      dynamicFarePerSeat,
-      windowSeatCount,
-      demandMultiplier,
-      timeMultiplier,
-      urgencyMultiplier,
-      availabilityMultiplier,
-      groupDiscount,
-      departureHourIST: hours,
-      timeUntilTravel,
-    },
-  };
-};
+// Dynamic fare calculation imported from utils/fareCalculator.js
 
 // Create a new booking
 router.post('/', authenticate, async (req, res) => {
@@ -526,6 +365,25 @@ router.post('/:id/cancel', authenticate, async (req, res) => {
     booking.status = 'cancelled';
     booking.cancellationReason = reason.trim();
     booking.isChatEnabled = false;
+
+    // Trigger Razorpay refund if this booking was paid online
+    if (booking.paymentStatus === 'paid' && booking.paymentId) {
+      try {
+        const razorpay = getRazorpayClient();
+        const refund = await razorpay.payments.refund(booking.paymentId, {
+          amount: Math.round(booking.totalFare * 100),
+          notes: { reason: reason.trim(), bookingId: booking._id.toString() },
+        });
+        booking.paymentStatus = 'refunded';
+        booking.refundId = refund.id;
+        booking.refundStatus = refund.status || 'processed';
+        booking.refundAmount = booking.totalFare;
+      } catch (refundErr) {
+        console.error('Razorpay refund failed:', refundErr.message);
+        booking.refundStatus = 'failed';
+      }
+    }
+
     await booking.save();
 
     const bus = await Bus.findById(booking.busId);
@@ -1213,7 +1071,7 @@ router.get('/public/:id/:email', async (req, res) => {
 router.get('/:id', authenticate, async (req, res) => {
   try {
     const booking = await Booking.findById(req.params.id)
-      .select('busId userId seatsBooked totalFare travelDate status contactDetails passengers fareBreakdown trackingLink boardingPoint actualDepartureTime actualArrivalTime earnings isChatEnabled cancellationReason allowSocialTravel isGroupBooking groupSize groupLeadUserId groupMembers')
+      .select('busId userId seatsBooked totalFare travelDate status contactDetails passengers fareBreakdown trackingLink boardingPoint actualDepartureTime actualArrivalTime earnings isChatEnabled cancellationReason allowSocialTravel isGroupBooking groupSize groupLeadUserId groupMembers paymentStatus paymentId paidAt refundStatus refundId ticketHash boardedAt')
       .populate({
         path: 'busId',
         select: 'busName busNumber source destination departureTime destinationTime isTrackingEnabled driverId',

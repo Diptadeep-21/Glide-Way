@@ -14,6 +14,40 @@ const DriverDashboard = () => {
   const [badges, setBadges] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [qrInput, setQrInput] = useState('');
+  const [verifyResult, setVerifyResult] = useState(null);
+  const [verifying, setVerifying] = useState(false);
+
+  const handleVerifyTicket = async (e) => {
+    e.preventDefault();
+    setVerifyResult(null);
+    let parsed;
+    try {
+      parsed = JSON.parse(qrInput.trim());
+    } catch {
+      setVerifyResult({ valid: false, message: 'Invalid QR payload JSON. Expected {"bookingId":"...","ticketHash":"..."}' });
+      return;
+    }
+
+    setVerifying(true);
+    try {
+      const token = localStorage.getItem('token');
+      const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+      const res = await axios.post(
+        `${apiBase}/api/payments/verify-ticket`,
+        { bookingId: parsed.bookingId, ticketHash: parsed.ticketHash },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setVerifyResult({ valid: true, ...res.data });
+    } catch (err) {
+      setVerifyResult({
+        valid: false,
+        message: err.response?.data?.error || 'Ticket verification failed',
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   useEffect(() => {
     const fetchDriverPerformance = async () => {
@@ -189,6 +223,51 @@ const DriverDashboard = () => {
           <p className="text-neutral-600 dark:text-neutral-400">
             No badges earned yet. Keep up the good work!
           </p>
+        )}
+      </div>
+
+      {/* QR E-Ticket Verification */}
+      <div className="border-t pt-6 dark:border-neutral-700">
+        <h2 className="text-xl font-semibold text-neutral-800 dark:text-neutral-200 mb-3">
+          Verify Passenger E-Ticket (QR Check-In)
+        </h2>
+        <form onSubmit={handleVerifyTicket} className="flex flex-col sm:flex-row gap-3">
+          <input
+            type="text"
+            value={qrInput}
+            onChange={(e) => setQrInput(e.target.value)}
+            placeholder='Paste scanned QR JSON: {"bookingId":"...","ticketHash":"..."}'
+            className="flex-1 px-4 py-2 rounded-lg border dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-700 text-sm"
+            required
+          />
+          <button
+            type="submit"
+            disabled={verifying}
+            className="px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+          >
+            {verifying ? 'Verifying...' : 'Verify & Board'}
+          </button>
+        </form>
+        {verifyResult && (
+          <div
+            className={`mt-3 p-4 rounded-lg text-sm ${
+              verifyResult.valid
+                ? 'bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 border border-green-300'
+                : 'bg-red-50 dark:bg-red-900/30 text-red-800 dark:text-red-200 border border-red-300'
+            }`}
+          >
+            {verifyResult.valid ? (
+              <div>
+                <p className="font-semibold">
+                  Ticket Verified {verifyResult.alreadyBoarded ? '(Already Boarded)' : '(Boarded Now)'}
+                </p>
+                <p>Route: {verifyResult.route} | Seats: {verifyResult.seatsBooked?.join(', ')}</p>
+                <p>Passengers: {verifyResult.passengers?.map((p) => p.name).join(', ')}</p>
+              </div>
+            ) : (
+              <p className="font-semibold">{verifyResult.message}</p>
+            )}
+          </div>
         )}
       </div>
     </div>

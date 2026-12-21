@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { QRCodeSVG } from 'qrcode.react';
 import ChatWindow from './ChatWindow';
 
 const BookingSummary = () => {
@@ -72,18 +73,45 @@ const BookingSummary = () => {
   if (!booking) return <div className="text-center py-10">No booking found.</div>;
 
   return (
-    <div className="max-w-3xl mx-auto mt-20 p-6 border rounded shadow">
-      <h1 className="text-2xl font-bold mb-6">Booking Summary</h1>
-      <p><strong>Booking ID:</strong> {booking._id}</p>
-      <p><strong>Email:</strong> {booking.contactDetails?.email || 'N/A'}</p>
-      <p><strong>Phone:</strong> {booking.contactDetails?.phone || 'N/A'}</p>
-      <p><strong>Boarding Point:</strong> {booking.boardingPoint || bus?.source || 'N/A'}</p>
-      <p><strong>Dropping Point:</strong> {bus?.destination || 'N/A'}</p>
-      <p><strong>Travel Date:</strong> {booking.travelDate ? formatDate(booking.travelDate) : 'N/A'}</p>
-      <p><strong>Departure:</strong> {bus?.departureTime ? formatTime(bus.departureTime) : 'N/A'}</p>
-      <p><strong>Arrival:</strong> {bus?.destinationTime ? formatTime(bus.destinationTime) : 'N/A'}</p>
-      <p><strong>Seats:</strong> {booking.seatsBooked?.join(', ') || 'N/A'}</p>
-      <p><strong>Status:</strong> {booking.status || 'N/A'}</p>
+    <div className="max-w-3xl mx-auto mt-20 p-6 border rounded shadow bg-white dark:bg-neutral-900 print:mt-0 print:shadow-none print:border-none">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-6 border-b pb-6 mb-6">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold mb-4">Booking Summary</h1>
+          <p><strong>Booking ID:</strong> {booking._id}</p>
+          <p><strong>Email:</strong> {booking.contactDetails?.email || 'N/A'}</p>
+          <p><strong>Phone:</strong> {booking.contactDetails?.phone || 'N/A'}</p>
+          <p><strong>Boarding Point:</strong> {booking.boardingPoint || bus?.source || 'N/A'}</p>
+          <p><strong>Dropping Point:</strong> {bus?.destination || 'N/A'}</p>
+          <p><strong>Travel Date:</strong> {booking.travelDate ? formatDate(booking.travelDate) : 'N/A'}</p>
+          <p><strong>Departure:</strong> {bus?.departureTime ? formatTime(bus.departureTime) : 'N/A'}</p>
+          <p><strong>Arrival:</strong> {bus?.destinationTime ? formatTime(bus.destinationTime) : 'N/A'}</p>
+          <p><strong>Seats:</strong> {booking.seatsBooked?.join(', ') || 'N/A'}</p>
+          <p><strong>Status:</strong> <span className="capitalize font-medium">{booking.status || 'N/A'}</span></p>
+          {booking.paymentStatus && (
+            <p>
+              <strong>Payment:</strong>{' '}
+              <span className="capitalize font-medium">{booking.paymentStatus}</span>
+              {booking.paymentId ? ` (${booking.paymentId})` : ''}
+            </p>
+          )}
+          {booking.boardedAt && (
+            <p className="text-green-600 font-medium">
+              Boarded at {new Date(booking.boardedAt).toLocaleString()}
+            </p>
+          )}
+        </div>
+
+        {booking.status === 'confirmed' && booking.ticketHash && (
+          <div className="flex flex-col items-center p-4 border rounded-lg bg-white text-neutral-900 shrink-0">
+            <QRCodeSVG
+              value={JSON.stringify({ bookingId: booking._id, ticketHash: booking.ticketHash })}
+              size={140}
+              level="M"
+            />
+            <span className="text-xs font-semibold mt-2 text-neutral-700">Scan to Board</span>
+          </div>
+        )}
+      </div>
       {booking.isGroupBooking && (
         <p><strong>Group Booking:</strong> Yes (Lead: {booking.contactDetails.email})</p>
       )}
@@ -112,12 +140,12 @@ const BookingSummary = () => {
           <p><strong>Age:</strong> {p.age}</p>
         </div>
       ))}
-      <div className="mt-6 space-x-4">
+      <div className="mt-6 space-x-4 print:hidden">
         <button
           onClick={handlePrint}
           className="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
         >
-          Print Ticket
+          Print / Save PDF Ticket
         </button>
         <button
           onClick={() => navigate('/dashboard-passenger/bookings')}

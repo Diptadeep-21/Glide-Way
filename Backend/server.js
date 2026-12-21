@@ -1,15 +1,22 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const jwt = require('jsonwebtoken');
+const swaggerUi = require('swagger-ui-express');
 require('dotenv').config();
 const path = require('path');
 const http = require('http');
 const { Server } = require('socket.io');
 
+const swaggerSpec = require('./config/swagger');
+const { startSeatLockCleanupJob } = require('./utils/seatLockCleanup');
 const authRoutes = require('./routes/auth');
 const busRoutes = require('./routes/bus');
 const uploadRoutes = require('./routes/upload');
 const bookingRoutes = require('./routes/bookingRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
 const adminRoutes = require('./routes/admin');
 const userRoutes = require('./routes/userRoutes');
 const chatRoutes = require('./routes/chat');
@@ -49,12 +56,37 @@ process.on('unhandledRejection', (reason, promise) => {
 
 const activeDrivers = new Map();
 
+// Authenticate Socket.IO connections when a JWT token is provided
+io.use((socket, next) => {
+  const token =
+    socket.handshake.auth?.token ||
+    socket.handshake.query?.token ||
+    (socket.handshake.headers?.authorization?.startsWith('Bearer ')
+      ? socket.handshake.headers.authorization.split(' ')[1]
+      : null);
+
+  if (!token) {
+    socket.user = null;
+    return next();
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your_jwt_secret');
+    socket.user = decoded;
+    return next();
+  } catch (err) {
+    console.warn('Socket JWT verification failed:', err.message);
+    socket.user = null;
+    return next();
+  }
+});
+
 io.on('connection', (socket) => {
   console.log('Client connected:', socket.id);
 
-  if (socket.handshake.query.role === 'admin') {
+  if (socket.user?.role === 'admin') {
     socket.join('admin');
-    console.log(`Client ${socket.id} joined admin room`);
+    console.log(`Admin client ${socket.id} joined admin room`);
   }
 
   socket.on('joinBusRoom', ({ busId, bookingId, userId }) => {
@@ -398,33 +430,62 @@ socket.on('sendGroupMessage', async ({ bookingId, userId, message, timestamp }) 
 
 });
 
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
 app.use(cors({
   origin: [
       "http://localhost:3000",
+      "http://localhost:5173",
       "https://glide-way-frontend.onrender.com"
     ],
   credentials: true,
 }));
-app.use(express.json());
-
-mongoose
-  .connect(process.env.MONGO_URI, {
-    serverSelectionTimeoutMS: 5000,
-    socketTimeoutMS: 45000,
-    connectTimeoutMS: 10000,
-    maxPoolSize: 10,
-    heartbeatFrequencyMS: 10000,
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      if (req.originalUrl === '/api/payments/webhook') {
+        req.rawBody = buf.toString('utf8');
+      }
+    },
   })
-  .then(() => console.log('MongoDB connected'))
-  .catch((err) => console.error('MongoDB connection error:', err));
+);
 
-mongoose.connection.on('error', (err) => {
-  console.error('MongoDB connection error:', err);
-});
+if (process.env.NODE_ENV !== 'test') {
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, please try again later.' },
+  });
+  app.use('/api/auth', authLimiter);
+  app.use('/api/payments', authLimiter);
 
-mongoose.connection.on('disconnected', () => {
-  console.error('MongoDB disconnected');
-});
+  mongoose
+    .connect(process.env.MONGO_URI, {
+      serverSelectionTimeoutMS: 5000,
+      socketTimeoutMS: 45000,
+      connectTimeoutMS: 10000,
+      maxPoolSize: 10,
+      heartbeatFrequencyMS: 10000,
+    })
+    .then(() => {
+      console.log('MongoDB connected');
+      startSeatLockCleanupJob();
+    })
+    .catch((err) => console.error('MongoDB connection error:', err));
+
+  mongoose.connection.on('error', (err) => {
+    console.error('MongoDB connection error:', err);
+  });
+
+  mongoose.connection.on('disconnected', () => {
+    console.error('MongoDB disconnected');
+  });
+}
 
 const authenticateToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
@@ -576,11 +637,13 @@ app.put('/api/bookings/:bookingId/complete', authenticateToken, async (req, res)
   }
 });
 
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 app.use('/api/auth', authRoutes);
 app.use('/api/bus', busRoutes);
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/api/upload', uploadRoutes);
 app.use('/api/bookings', bookingRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/chat', chatRoutes);
@@ -605,4 +668,8 @@ app.use((req, res) => {
 
 
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+if (require.main === module && process.env.NODE_ENV !== 'test') {
+  server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
+
+module.exports = { app, server, io };

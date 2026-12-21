@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 import { FaArrowRightLong } from 'react-icons/fa6';
 
 // Validate MongoDB ObjectID (24-character hexadecimal)
@@ -101,7 +102,7 @@ const Checkout = () => {
         console.log('Checkout sessionStorage:', savedState); // Debug log
 
         if (!currentState || !currentState.busDetails || !currentState.selectedSeats || !currentState.travelDate) {
-          alert('Invalid booking data. Please select a bus again.');
+          toast.error('Invalid booking data. Please select a bus again.');
           sessionStorage.removeItem('checkoutState');
           navigate('/');
           return;
@@ -110,7 +111,7 @@ const Checkout = () => {
         const busId = currentState.busDetails._id || currentState.busId;
         if (!busId || !isValidObjectId(busId)) {
           console.error('Invalid busId:', busId);
-          alert('Invalid bus ID format. Please select a bus again.');
+          toast.error('Invalid bus ID format. Please select a bus again.');
           sessionStorage.removeItem('checkoutState');
           navigate('/');
           return;
@@ -134,7 +135,7 @@ const Checkout = () => {
         } catch (busError) {
           if (busError.response?.status === 404) {
             console.error('Bus not found for busId:', busId);
-            alert('Bus not found. It may have been removed or is unavailable. Please select another bus.');
+            toast.error('Bus not found. It may have been removed or is unavailable.');
             sessionStorage.removeItem('checkoutState');
             navigate('/');
             return;
@@ -144,7 +145,7 @@ const Checkout = () => {
 
         if (!bus || !bus.fare || bus.fare <= 0) {
           console.error('Invalid bus data:', bus);
-          alert('Invalid bus fare data. Please select another bus.');
+          toast.error('Invalid bus fare data. Please select another bus.');
           navigate('/');
           return;
         }
@@ -218,13 +219,13 @@ const Checkout = () => {
     setIsSubmitting(true);
 
     if (!bookingData || !userDetails || !busData || !dynamicFare || !formData.passengers.length) {
-      alert('Incomplete booking data. Please try again.');
+      toast.error('Incomplete booking data. Please try again.');
       setIsSubmitting(false);
       return;
     }
 
     if (busData.boardingPoints?.length > 0 && !formData.boardingPoint) {
-      alert('Please select a boarding point.');
+      toast.error('Please select a boarding point.');
       setIsSubmitting(false);
       return;
     }
@@ -234,31 +235,31 @@ const Checkout = () => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!sanitizedEmail || !emailRegex.test(sanitizedEmail)) {
-      alert('Invalid email address. Please update your profile.');
+      toast.error('Invalid email address. Please update your profile.');
       navigate('/update-profile');
       setIsSubmitting(false);
       return;
     }
 
     if (!formData.contactDetails.phone) {
-      alert('Phone number is required.');
+      toast.error('Phone number is required.');
       setIsSubmitting(false);
       return;
     }
 
     for (const [index, passenger] of formData.passengers.entries()) {
       if (!passenger.name || !passenger.gender || !passenger.age) {
-        alert(`Passenger ${index + 1} is missing required fields (name, gender, or age).`);
+        toast.error(`Passenger ${index + 1} is missing required fields (name, gender, or age).`);
         setIsSubmitting(false);
         return;
       }
       if (!['male', 'female', 'other'].includes(passenger.gender)) {
-        alert(`Passenger ${index + 1} has invalid gender. Must be 'male', 'female', or 'other'.`);
+        toast.error(`Passenger ${index + 1} has invalid gender.`);
         setIsSubmitting(false);
         return;
       }
       if (isNaN(passenger.age) || passenger.age < 1 || passenger.age > 100) {
-        alert(`Passenger ${index + 1} has invalid age. Must be between 1 and 100.`);
+        toast.error(`Passenger ${index + 1} has invalid age (1-100).`);
         setIsSubmitting(false);
         return;
       }
@@ -267,7 +268,7 @@ const Checkout = () => {
     if (isGroupBooking && groupMembers.length > 0) {
       for (const [index, member] of groupMembers.entries()) {
         if (!member.email || !emailRegex.test(member.email)) {
-          alert(`Invalid email for group member ${index + 1}.`);
+          toast.error(`Invalid email for group member ${index + 1}.`);
           setIsSubmitting(false);
           return;
         }
@@ -302,80 +303,118 @@ const Checkout = () => {
 
     // Additional validation
     if (!isValidObjectId(busId)) {
-      alert('Invalid bus ID.');
+      toast.error('Invalid bus ID.');
       setIsSubmitting(false);
       return;
     }
     if (!payload.travelDate || isNaN(new Date(payload.travelDate).getTime())) {
-      alert('Invalid travel date.');
+      toast.error('Invalid travel date.');
       setIsSubmitting(false);
       return;
     }
     if (!Number.isFinite(payload.totalFare) || payload.totalFare <= 0) {
-      alert('Invalid total fare.');
+      toast.error('Invalid total fare.');
       setIsSubmitting(false);
       return;
     }
 
-    console.log('Submitting booking payload:', JSON.stringify(payload, null, 2));
-
+    const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
     const token = localStorage.getItem('token');
-    try {
-      const busResponse = await axios.get(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'}/api/bus/${busId}`);
-      const bus = busResponse.data.bus;
-      const confirmedBookedSeats = bus.bookedSeats || [];
-      const pendingSeats = bus.pendingBookings
-        ? bus.pendingBookings
-            .filter(pb => pb.userId?.toString() !== userDetails._id && new Date(pb.expiresAt) > new Date())
-            .flatMap(pb => pb.seats)
-        : [];
-      const otherTakenSeats = [...new Set([...confirmedBookedSeats, ...pendingSeats])];
-      const conflictingSeats = payload.selectedSeats.filter(seat => otherTakenSeats.includes(seat));
 
-      if (conflictingSeats.length > 0) {
-        alert(
-          `Seats no longer available: ${conflictingSeats.join(', ')}. Please choose different seats.`
-        );
-        navigate(`/bus/bus-details/${busId}`);
+    try {
+      if (!window.Razorpay) {
+        toast.error('Payment gateway failed to load. Please refresh and try again.');
         setIsSubmitting(false);
         return;
       }
 
-      const response = await axios.post(
-        `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'}/api/bookings`,
+      const orderRes = await axios.post(
+        `${apiBase}/api/payments/create-order`,
         payload,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
+        { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      navigate(`/booking-summary/${response.data.bookingId}`);
+      const { orderId, amount, currency, keyId, bookingId } = orderRes.data;
+
+      const releasePendingLock = async (reason) => {
+        try {
+          await axios.post(
+            `${apiBase}/api/payments/cancel-pending/${bookingId}`,
+            { reason },
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+        } catch (releaseErr) {
+          console.error('Failed to release pending seat lock:', releaseErr.message);
+        }
+      };
+
+      const options = {
+        key: keyId,
+        amount,
+        currency,
+        name: 'Glide-Way',
+        description: `${busData.source} to ${busData.destination} (${payload.selectedSeats.length} seat${payload.selectedSeats.length > 1 ? 's' : ''})`,
+        order_id: orderId,
+        prefill: {
+          name: userDetails.name || formData.passengers[0]?.name || '',
+          email: sanitizedEmail,
+          contact: formData.contactDetails.phone,
+        },
+        theme: {
+          color: '#7c3aed',
+        },
+        handler: async (paymentResponse) => {
+          try {
+            await axios.post(
+              `${apiBase}/api/payments/verify`,
+              {
+                bookingId,
+                razorpay_order_id: paymentResponse.razorpay_order_id,
+                razorpay_payment_id: paymentResponse.razorpay_payment_id,
+                razorpay_signature: paymentResponse.razorpay_signature,
+              },
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            toast.success('Payment successful! Booking confirmed.');
+            sessionStorage.removeItem('checkoutState');
+            navigate(`/booking-summary/${bookingId}`);
+          } catch (verifyErr) {
+            toast.error(verifyErr.response?.data?.error || 'Payment verification failed.');
+            setIsSubmitting(false);
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            await releasePendingLock('Payment popup closed by user');
+            toast.error('Payment cancelled. Your seat lock has been released.');
+            setIsSubmitting(false);
+          },
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', async (failureResp) => {
+        await releasePendingLock(failureResp.error?.description || 'Payment failed');
+        toast.error(failureResp.error?.description || 'Payment failed. Please try again.');
+        setIsSubmitting(false);
+      });
+      rzp.open();
     } catch (err) {
-      let errorMessage = 'An error occurred while processing your booking. Please try again.';
+      let errorMessage = 'An error occurred while initiating payment. Please try again.';
       if (err.response?.status === 404) {
         errorMessage = 'Bus not found. Please select another bus.';
         navigate('/');
       } else if (err.response?.status === 409) {
         const conflictingSeats = err.response.data.conflictingSeats || [];
-        const availableSeats = err.response.data.availableSeats || [];
-        if (err.response.data.error.includes('No valid reservation found')) {
-          errorMessage = 'Your seat reservation has expired or is invalid. Please select seats again.';
-        } else {
-          errorMessage = `Some seats are no longer available: ${conflictingSeats.join(', ')}. Available seats: ${availableSeats.join(', ')}. Please choose different seats.`;
-        }
+        errorMessage = `Some seats are no longer available: ${conflictingSeats.join(', ')}. Please choose different seats.`;
         navigate(`/bus/bus-details/${busId}`);
       } else if (err.response?.status === 400) {
         errorMessage = err.response.data.error || 'Invalid booking details provided.';
       } else if (err.response?.status === 500) {
         errorMessage = err.response.data.details || 'Server error. Please try again later.';
       }
-      alert(errorMessage);
-      console.error('Checkout error:', {
-        status: err.response?.status,
-        data: err.response?.data,
-        message: err.message,
-        payload: JSON.stringify(payload, null, 2),
-      });
+      toast.error(errorMessage);
+      console.error('Checkout error:', err.response?.data || err.message);
       setIsSubmitting(false);
     }
   };
@@ -629,7 +668,7 @@ const Checkout = () => {
               className={`w-full px-6 py-3 rounded-lg text-base font-semibold text-white transition-colors 
                 ${isSubmitting ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'}`}
             >
-              {isSubmitting ? 'Processing...' : 'Book Now'} <FaArrowRightLong className="inline ml-2" />
+              {isSubmitting ? 'Processing Payment...' : `Pay ₹${dynamicFare.totalFare} & Book`} <FaArrowRightLong className="inline ml-2" />
             </button>
           </div>
         </div>

@@ -149,6 +149,53 @@ const bookingSchema = new mongoose.Schema({
     type: Boolean,
     default: true, // Passengers can opt-in to social travel
   },
+  paymentStatus: {
+    type: String,
+    enum: ['pending', 'paid', 'failed', 'refunded'],
+    default: 'pending',
+  },
+  paymentOrderId: {
+    type: String,
+    default: null,
+    index: true,
+  },
+  paymentId: {
+    type: String,
+    default: null,
+  },
+  paymentSignature: {
+    type: String,
+    default: null,
+  },
+  paidAt: {
+    type: Date,
+    default: null,
+  },
+  refundId: {
+    type: String,
+    default: null,
+  },
+  refundStatus: {
+    type: String,
+    default: null,
+  },
+  refundAmount: {
+    type: Number,
+    default: 0,
+  },
+  lockExpiresAt: {
+    type: Date,
+    default: null,
+    index: true,
+  },
+  ticketHash: {
+    type: String,
+    default: null,
+  },
+  boardedAt: {
+    type: Date,
+    default: null,
+  },
 });
 
 
