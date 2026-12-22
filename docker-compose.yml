@@ -17,9 +17,8 @@ services:
       - MONGO_URI=mongodb://mongo:27017/glideway
       - JWT_SECRET=${JWT_SECRET:-dev_jwt_secret}
       - FRONTEND_URL=http://localhost:3000
-      - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID:-}
-      - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET:-}
-      - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET:-}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
     depends_on:
       - mongo

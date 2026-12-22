@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
@@ -7,7 +6,7 @@ const Bus = require('../models/Bus');
 const Booking = require('../models/Booking');
 const authenticate = require('../middleware/auth');
 const restrictTo = require('../middleware/restrictTo');
-const { getRazorpayClient } = require('../config/razorpay');
+const { getStripeClient } = require('../config/stripe');
 const { calculateDynamicFare } = require('../utils/fareCalculator');
 const { signTicket, verifyTicketSignature } = require('../utils/ticketSignature');
 const {
@@ -88,14 +87,14 @@ async function finalizeConfirmedBooking(booking, paymentId, signature, io) {
 
 /**
  * @swagger
- * /api/payments/create-order:
+ * /api/payments/create-checkout-session:
  *   post:
- *     summary: Lock seats and create a Razorpay order (server-computed fare)
+ *     summary: Lock seats and create a Stripe Checkout Session (server-computed fare)
  *     tags: [Payments]
  *     security:
  *       - bearerAuth: []
  */
-router.post('/create-order', authenticate, async (req, res) => {
+router.post('/create-checkout-session', authenticate, async (req, res) => {
   try {
     const {
       busId,
@@ -182,7 +181,6 @@ router.post('/create-order', authenticate, async (req, res) => {
       });
     }
 
-    // Check confirmed bookings & other users' active locks
     const confirmedBookings = await Booking.find({
       busId: bus._id,
       travelDate: {
@@ -219,7 +217,6 @@ router.post('/create-order', authenticate, async (req, res) => {
       });
     }
 
-    // Server-side authoritative fare calculation
     const fareDetails = calculateDynamicFare(bus.fare, selectedSeats, bus);
     const amountInPaise = Math.round(fareDetails.totalFare * 100);
     if (amountInPaise <= 0) {
@@ -228,7 +225,6 @@ router.post('/create-order', authenticate, async (req, res) => {
 
     const lockExpiresAt = new Date(Date.now() + LOCK_DURATION_MS);
 
-    // Refresh user's pending lock on Bus
     await Bus.findByIdAndUpdate(busId, {
       $pull: { pendingBookings: { userId } },
     });
@@ -283,34 +279,50 @@ router.post('/create-order', authenticate, async (req, res) => {
 
     await booking.save();
 
-    const razorpay = getRazorpayClient();
-    const order = await razorpay.orders.create({
-      amount: amountInPaise,
-      currency: 'INR',
-      receipt: booking._id.toString(),
-      notes: {
+    const frontendUrl =
+      req.headers.origin || process.env.FRONTEND_URL || 'http://localhost:5173';
+
+    const stripe = getStripeClient();
+    const session = await stripe.checkout.sessions.create({
+      payment_method_types: ['card'],
+      mode: 'payment',
+      customer_email: booking.contactDetails.email,
+      line_items: [
+        {
+          price_data: {
+            currency: 'inr',
+            product_data: {
+              name: `${bus.busName} (${bus.source} → ${bus.destination})`,
+              description: `Seats: ${selectedSeats.join(', ')} | Travel Date: ${busDate}`,
+            },
+            unit_amount: amountInPaise,
+          },
+          quantity: 1,
+        },
+      ],
+      metadata: {
         bookingId: booking._id.toString(),
         busId: bus._id.toString(),
         userId: userId.toString(),
       },
+      success_url: `${frontendUrl}/payment-success?session_id={CHECKOUT_SESSION_ID}&booking_id=${booking._id.toString()}`,
+      cancel_url: `${frontendUrl}/payment-cancel?booking_id=${booking._id.toString()}`,
     });
 
-    booking.paymentOrderId = order.id;
+    booking.paymentOrderId = session.id;
     await booking.save();
 
     return res.status(201).json({
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: process.env.RAZORPAY_KEY_ID,
+      sessionId: session.id,
+      url: session.url,
       bookingId: booking._id,
       fareDetails,
       lockExpiresAt,
     });
   } catch (err) {
-    console.error('Create Razorpay order error:', err);
+    console.error('Create Stripe checkout session error:', err);
     return res.status(500).json({
-      error: 'Failed to create payment order',
+      error: 'Failed to create payment session',
       details: err.message,
     });
   }
@@ -318,24 +330,19 @@ router.post('/create-order', authenticate, async (req, res) => {
 
 /**
  * @swagger
- * /api/payments/verify:
+ * /api/payments/verify-session:
  *   post:
- *     summary: Verify Razorpay payment signature and confirm booking
+ *     summary: Verify Stripe Checkout Session and confirm booking
  *     tags: [Payments]
  *     security:
  *       - bearerAuth: []
  */
-router.post('/verify', authenticate, async (req, res) => {
+router.post('/verify-session', authenticate, async (req, res) => {
   try {
-    const {
-      bookingId,
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-    } = req.body;
+    const { sessionId, bookingId } = req.body;
 
-    if (!bookingId || !razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return res.status(400).json({ error: 'Missing required payment verification parameters' });
+    if (!sessionId || !bookingId) {
+      return res.status(400).json({ error: 'sessionId and bookingId are required' });
     }
 
     if (!mongoose.Types.ObjectId.isValid(bookingId)) {
@@ -360,47 +367,30 @@ router.post('/verify', authenticate, async (req, res) => {
       });
     }
 
-    if (booking.paymentOrderId && booking.paymentOrderId !== razorpay_order_id) {
-      return res.status(400).json({ error: 'Order ID mismatch' });
+    if (booking.paymentOrderId && booking.paymentOrderId !== sessionId) {
+      return res.status(400).json({ error: 'Session ID mismatch' });
     }
 
-    const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!secret) {
-      return res.status(500).json({ error: 'Razorpay secret is not configured' });
-    }
+    const stripe = getStripeClient();
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
 
-    const generatedSignature = crypto
-      .createHmac('sha256', secret)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest('hex');
-
-    const expectedBuf = Buffer.from(generatedSignature, 'utf8');
-    const providedBuf = Buffer.from(razorpay_signature, 'utf8');
-
-    if (
-      expectedBuf.length !== providedBuf.length ||
-      !crypto.timingSafeEqual(expectedBuf, providedBuf)
-    ) {
-      booking.paymentStatus = 'failed';
-      booking.status = 'cancelled';
-      booking.cancellationReason = 'Invalid payment signature';
-      booking.lockExpiresAt = null;
-      await booking.save();
-
-      await Bus.findByIdAndUpdate(booking.busId, {
-        $pull: { pendingBookings: { userId: booking.userId } },
+    if (!session || session.payment_status !== 'paid') {
+      return res.status(400).json({
+        error: `Payment not completed (status: ${session?.payment_status || 'unknown'})`,
       });
-
-      return res.status(400).json({ error: 'Payment signature verification failed' });
     }
+
+    if (session.metadata?.bookingId && session.metadata.bookingId !== bookingId) {
+      return res.status(400).json({ error: 'Booking metadata mismatch' });
+    }
+
+    const paymentId =
+      typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : session.payment_intent?.id || session.id;
 
     const io = req.app.get('io');
-    const confirmed = await finalizeConfirmedBooking(
-      booking,
-      razorpay_payment_id,
-      razorpay_signature,
-      io
-    );
+    const confirmed = await finalizeConfirmedBooking(booking, paymentId, session.id, io);
 
     return res.status(200).json({
       message: 'Payment verified and booking confirmed',
@@ -411,9 +401,9 @@ router.post('/verify', authenticate, async (req, res) => {
       trackingLink: confirmed.trackingLink,
     });
   } catch (err) {
-    console.error('Verify Razorpay payment error:', err);
+    console.error('Verify Stripe session error:', err);
     return res.status(500).json({
-      error: 'Failed to verify payment',
+      error: 'Failed to verify payment session',
       details: err.message,
     });
   }
@@ -423,7 +413,7 @@ router.post('/verify', authenticate, async (req, res) => {
  * @swagger
  * /api/payments/cancel-pending/{bookingId}:
  *   post:
- *     summary: Release a pending unpaid booking & seat lock when checkout is dismissed
+ *     summary: Release a pending unpaid booking & seat lock when checkout is cancelled
  *     tags: [Payments]
  *     security:
  *       - bearerAuth: []
@@ -464,47 +454,45 @@ router.post('/cancel-pending/:bookingId', authenticate, async (req, res) => {
 });
 
 /**
- * Razorpay Webhook endpoint (idempotent backup for payment.captured / payment.failed)
+ * Stripe Webhook endpoint (idempotent backup for checkout.session.completed / expired)
  */
 router.post('/webhook', async (req, res) => {
   try {
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
-    const signature = req.headers['x-razorpay-signature'];
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    const signature = req.headers['stripe-signature'];
 
     if (!webhookSecret || !signature) {
       return res.status(400).json({ error: 'Webhook secret or signature missing' });
     }
 
-    const bodyPayload = req.rawBody ? req.rawBody : JSON.stringify(req.body);
-    const expectedSignature = crypto
-      .createHmac('sha256', webhookSecret)
-      .update(bodyPayload)
-      .digest('hex');
+    const stripe = getStripeClient();
+    const rawPayload = req.rawBody || JSON.stringify(req.body);
+    let event;
 
-    const expectedBuf = Buffer.from(expectedSignature, 'utf8');
-    const providedBuf = Buffer.from(signature, 'utf8');
-    if (
-      expectedBuf.length !== providedBuf.length ||
-      !crypto.timingSafeEqual(expectedBuf, providedBuf)
-    ) {
-      return res.status(400).json({ error: 'Invalid webhook signature' });
+    try {
+      event = stripe.webhooks.constructEvent(rawPayload, signature, webhookSecret);
+    } catch (sigErr) {
+      return res.status(400).json({ error: `Webhook signature verification failed: ${sigErr.message}` });
     }
 
-    const event = req.body?.event;
-    const paymentEntity = req.body?.payload?.payment?.entity;
+    const session = event.data?.object;
 
-    if (event === 'payment.captured' && paymentEntity?.order_id) {
-      const booking = await Booking.findOne({ paymentOrderId: paymentEntity.order_id });
+    if (event.type === 'checkout.session.completed' && session?.id) {
+      const booking = await Booking.findOne({ paymentOrderId: session.id });
       if (booking) {
+        const paymentId =
+          typeof session.payment_intent === 'string'
+            ? session.payment_intent
+            : session.id;
         const io = req.app.get('io');
-        await finalizeConfirmedBooking(booking, paymentEntity.id, signature, io);
+        await finalizeConfirmedBooking(booking, paymentId, signature, io);
       }
-    } else if (event === 'payment.failed' && paymentEntity?.order_id) {
-      const booking = await Booking.findOne({ paymentOrderId: paymentEntity.order_id });
+    } else if (event.type === 'checkout.session.expired' && session?.id) {
+      const booking = await Booking.findOne({ paymentOrderId: session.id });
       if (booking && booking.status === 'pending') {
         booking.status = 'cancelled';
         booking.paymentStatus = 'failed';
-        booking.cancellationReason = paymentEntity.error_description || 'Payment failed';
+        booking.cancellationReason = 'Checkout session expired';
         booking.lockExpiresAt = null;
         await booking.save();
 
@@ -516,7 +504,7 @@ router.post('/webhook', async (req, res) => {
 
     return res.status(200).json({ received: true });
   } catch (err) {
-    console.error('Webhook error:', err);
+    console.error('Stripe webhook error:', err);
     return res.status(500).json({ error: 'Webhook processing failed' });
   }
 });

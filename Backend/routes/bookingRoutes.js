@@ -16,7 +16,7 @@ const Message = require('../models/Message');
 const GroupMessage = require('../models/GroupMessage'); // New import
 const { subHours, startOfHour, subDays, startOfDay } = require('date-fns');
 const { calculateDynamicFare, getWindowSeats } = require('../utils/fareCalculator');
-const { getRazorpayClient } = require('../config/razorpay');
+const { getStripeClient } = require('../config/stripe');
 
 //Test-email at production
 router.get('/__email-test', authenticate, restrictTo('admin'), async (req, res) => {
@@ -366,20 +366,20 @@ router.post('/:id/cancel', authenticate, async (req, res) => {
     booking.cancellationReason = reason.trim();
     booking.isChatEnabled = false;
 
-    // Trigger Razorpay refund if this booking was paid online
-    if (booking.paymentStatus === 'paid' && booking.paymentId) {
+    // Trigger Stripe refund if this booking was paid online
+    if (booking.paymentStatus === 'paid' && booking.paymentId && booking.paymentId.startsWith('pi_')) {
       try {
-        const razorpay = getRazorpayClient();
-        const refund = await razorpay.payments.refund(booking.paymentId, {
-          amount: Math.round(booking.totalFare * 100),
-          notes: { reason: reason.trim(), bookingId: booking._id.toString() },
+        const stripe = getStripeClient();
+        const refund = await stripe.refunds.create({
+          payment_intent: booking.paymentId,
+          metadata: { reason: reason.trim(), bookingId: booking._id.toString() },
         });
         booking.paymentStatus = 'refunded';
         booking.refundId = refund.id;
-        booking.refundStatus = refund.status || 'processed';
+        booking.refundStatus = refund.status || 'succeeded';
         booking.refundAmount = booking.totalFare;
       } catch (refundErr) {
-        console.error('Razorpay refund failed:', refundErr.message);
+        console.error('Stripe refund failed:', refundErr.message);
         booking.refundStatus = 'failed';
       }
     }

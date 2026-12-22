@@ -32,6 +32,8 @@ const ManageRoute = lazy(() => import('./components/ManageRoute'));
 const MyBookings = lazy(() => import('./components/MyBookings'));
 const Detail = lazy(() => import('./pages/bus/Detail'));
 const Checkout = lazy(() => import('./pages/checkout/Checkout'));
+const PaymentSuccess = lazy(() => import('./pages/PaymentSuccess'));
+const PaymentCancel = lazy(() => import('./pages/PaymentCancel'));
 const TrackBus = lazy(() => import('./pages/TrackBus'));
 const DriverTrack = lazy(() => import('./pages/DriverTrack'));
 const ConfirmGroupBooking = lazy(() => import('./components/ConfirmGroupBooking'));
@@ -202,6 +204,8 @@ function Layout() {
             }
           />
           <Route path="/booking-summary/:id" element={<BookingSummary />} />
+          <Route path="/payment-success" element={<PaymentSuccess />} />
+          <Route path="/payment-cancel" element={<PaymentCancel />} />
 
           <Route path="/confirm-group-booking/:bookingId/:email" element={<ConfirmGroupBooking />} />
 

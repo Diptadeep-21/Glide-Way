@@ -322,83 +322,19 @@ const Checkout = () => {
     const token = localStorage.getItem('token');
 
     try {
-      if (!window.Razorpay) {
-        toast.error('Payment gateway failed to load. Please refresh and try again.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      const orderRes = await axios.post(
-        `${apiBase}/api/payments/create-order`,
+      const sessionRes = await axios.post(
+        `${apiBase}/api/payments/create-checkout-session`,
         payload,
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      const { orderId, amount, currency, keyId, bookingId } = orderRes.data;
-
-      const releasePendingLock = async (reason) => {
-        try {
-          await axios.post(
-            `${apiBase}/api/payments/cancel-pending/${bookingId}`,
-            { reason },
-            { headers: { Authorization: `Bearer ${token}` } }
-          );
-        } catch (releaseErr) {
-          console.error('Failed to release pending seat lock:', releaseErr.message);
-        }
-      };
-
-      const options = {
-        key: keyId,
-        amount,
-        currency,
-        name: 'Glide-Way',
-        description: `${busData.source} to ${busData.destination} (${payload.selectedSeats.length} seat${payload.selectedSeats.length > 1 ? 's' : ''})`,
-        order_id: orderId,
-        prefill: {
-          name: userDetails.name || formData.passengers[0]?.name || '',
-          email: sanitizedEmail,
-          contact: formData.contactDetails.phone,
-        },
-        theme: {
-          color: '#7c3aed',
-        },
-        handler: async (paymentResponse) => {
-          try {
-            await axios.post(
-              `${apiBase}/api/payments/verify`,
-              {
-                bookingId,
-                razorpay_order_id: paymentResponse.razorpay_order_id,
-                razorpay_payment_id: paymentResponse.razorpay_payment_id,
-                razorpay_signature: paymentResponse.razorpay_signature,
-              },
-              { headers: { Authorization: `Bearer ${token}` } }
-            );
-            toast.success('Payment successful! Booking confirmed.');
-            sessionStorage.removeItem('checkoutState');
-            navigate(`/booking-summary/${bookingId}`);
-          } catch (verifyErr) {
-            toast.error(verifyErr.response?.data?.error || 'Payment verification failed.');
-            setIsSubmitting(false);
-          }
-        },
-        modal: {
-          ondismiss: async () => {
-            await releasePendingLock('Payment popup closed by user');
-            toast.error('Payment cancelled. Your seat lock has been released.');
-            setIsSubmitting(false);
-          },
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', async (failureResp) => {
-        await releasePendingLock(failureResp.error?.description || 'Payment failed');
-        toast.error(failureResp.error?.description || 'Payment failed. Please try again.');
+      if (!sessionRes.data?.url) {
+        toast.error('Failed to initiate Stripe Checkout session.');
         setIsSubmitting(false);
-      });
-      rzp.open();
+        return;
+      }
+
+      window.location.href = sessionRes.data.url;
     } catch (err) {
       let errorMessage = 'An error occurred while initiating payment. Please try again.';
       if (err.response?.status === 404) {

@@ -1,29 +1,32 @@
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test_jwt_secret';
-process.env.RAZORPAY_KEY_ID = 'rzp_test_123456';
-process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret_abcdef';
+process.env.STRIPE_SECRET_KEY = 'sk_test_mock_123456';
 
-const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
-// Mock Razorpay client before requiring app
-const mockOrderCreate = jest.fn().mockResolvedValue({
-  id: 'order_test_999',
-  amount: 60000,
-  currency: 'INR',
+// Mock Stripe client before requiring app
+const mockSessionCreate = jest.fn().mockResolvedValue({
+  id: 'cs_test_999',
+  url: 'https://checkout.stripe.com/pay/cs_test_999',
 });
-const mockPaymentRefund = jest.fn().mockResolvedValue({
-  id: 'rfnd_test_111',
-  status: 'processed',
+const mockSessionRetrieve = jest.fn();
+const mockRefundCreate = jest.fn().mockResolvedValue({
+  id: 're_test_111',
+  status: 'succeeded',
 });
 
-jest.mock('../config/razorpay', () => ({
-  getRazorpayClient: () => ({
-    orders: { create: mockOrderCreate },
-    payments: { refund: mockPaymentRefund },
+jest.mock('../config/stripe', () => ({
+  getStripeClient: () => ({
+    checkout: {
+      sessions: {
+        create: mockSessionCreate,
+        retrieve: mockSessionRetrieve,
+      },
+    },
+    refunds: { create: mockRefundCreate },
   }),
 }));
 
@@ -111,7 +114,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
 });
 
-describe('Security & Razorpay Payment Integration', () => {
+describe('Security & Stripe Payment Integration', () => {
   test('RBAC blocks passenger from admin analytics route', async () => {
     const res = await request(app)
       .get('/api/bookings/trends')
@@ -119,11 +122,11 @@ describe('Security & Razorpay Payment Integration', () => {
     expect(res.status).toBe(403);
   });
 
-  test('Full Razorpay create-order -> verify -> QR verify-ticket flow', async () => {
+  test('Full Stripe create-checkout-session -> verify-session -> QR verify-ticket flow', async () => {
     const travelDate = testBus.date.toISOString();
 
-    const orderRes = await request(app)
-      .post('/api/payments/create-order')
+    const sessionRes = await request(app)
+      .post('/api/payments/create-checkout-session')
       .set('Authorization', `Bearer ${passengerToken}`)
       .send({
         busId: testBus._id.toString(),
@@ -138,59 +141,47 @@ describe('Security & Razorpay Payment Integration', () => {
         boardingPoint: 'Esplanade',
       });
 
-    expect(orderRes.status).toBe(201);
-    expect(orderRes.body.orderId).toBe('order_test_999');
-    expect(orderRes.body.bookingId).toBeTruthy();
+    expect(sessionRes.status).toBe(201);
+    expect(sessionRes.body.sessionId).toBe('cs_test_999');
+    expect(sessionRes.body.url).toContain('checkout.stripe.com');
+    expect(sessionRes.body.bookingId).toBeTruthy();
 
-    const bookingId = orderRes.body.bookingId;
-    const paymentId = 'pay_test_777';
-    const validSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(`order_test_999|${paymentId}`)
-      .digest('hex');
+    const bookingId = sessionRes.body.bookingId;
 
-    // Invalid signature must fail
-    const badVerify = await request(app)
-      .post('/api/payments/verify')
+    // Unpaid session must fail verification
+    mockSessionRetrieve.mockResolvedValueOnce({
+      id: 'cs_test_999',
+      payment_status: 'unpaid',
+      metadata: { bookingId },
+    });
+
+    const unpaidVerify = await request(app)
+      .post('/api/payments/verify-session')
       .set('Authorization', `Bearer ${passengerToken}`)
-      .send({
-        bookingId,
-        razorpay_order_id: 'order_test_999',
-        razorpay_payment_id: paymentId,
-        razorpay_signature: 'invalid_sig',
-      });
-    expect(badVerify.status).toBe(400);
+      .send({ sessionId: 'cs_test_999', bookingId });
+    expect(unpaidVerify.status).toBe(400);
 
-    // Reset booking to pending for valid signature test
-    await Booking.findByIdAndUpdate(bookingId, {
-      status: 'pending',
-      paymentStatus: 'pending',
-      lockExpiresAt: new Date(Date.now() + 600000),
+    // Paid session succeeds
+    mockSessionRetrieve.mockResolvedValueOnce({
+      id: 'cs_test_999',
+      payment_status: 'paid',
+      payment_intent: 'pi_test_777',
+      metadata: { bookingId },
     });
 
     const verifyRes = await request(app)
-      .post('/api/payments/verify')
+      .post('/api/payments/verify-session')
       .set('Authorization', `Bearer ${passengerToken}`)
-      .send({
-        bookingId,
-        razorpay_order_id: 'order_test_999',
-        razorpay_payment_id: paymentId,
-        razorpay_signature: validSignature,
-      });
+      .send({ sessionId: 'cs_test_999', bookingId });
 
     expect(verifyRes.status).toBe(200);
     expect(verifyRes.body.ticketHash).toBeTruthy();
 
-    // Idempotent second call succeeds
+    // Idempotent second call succeeds without re-calling Stripe
     const verifyAgain = await request(app)
-      .post('/api/payments/verify')
+      .post('/api/payments/verify-session')
       .set('Authorization', `Bearer ${passengerToken}`)
-      .send({
-        bookingId,
-        razorpay_order_id: 'order_test_999',
-        razorpay_payment_id: paymentId,
-        razorpay_signature: validSignature,
-      });
+      .send({ sessionId: 'cs_test_999', bookingId });
     expect(verifyAgain.status).toBe(200);
 
     // Driver verifies QR ticket
