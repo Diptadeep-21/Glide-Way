@@ -33,15 +33,15 @@ const Hero = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, ease: 'easeOut', delay: 0.2 }}
           >
-            <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold text-neutral-50 leading-tight">
+            <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold text-neutral-900 dark:text-neutral-50 leading-tight">
               Book Your
             </h1>
-            <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold leading-tight text-neutral-50">
-              <span className="text-violet-400">Epic</span> Bus Adventure
+            <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold leading-tight text-neutral-900 dark:text-neutral-50">
+              <span className="text-violet-600 dark:text-violet-400">Epic</span> Bus Adventure
             </h1>
           </motion.div>
           <motion.p
-            className="text-neutral-200 text-sm sm:text-base md:text-lg max-w-md"
+            className="text-neutral-700 dark:text-neutral-200 text-sm sm:text-base md:text-lg max-w-md font-medium"
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, ease: 'easeOut', delay: 0.4 }}
@@ -61,9 +61,9 @@ const Hero = () => {
             </button>
           </motion.div>
         </motion.div>
-        <div className="w-full sm:w-[60%] h-full rounded-md flex items-end justify-end absolute top-0 right-0">
+        <div className="w-full sm:w-[60%] h-full rounded-md flex items-end justify-end absolute top-0 right-0 pointer-events-none">
           <motion.img 
-            className="w-full aspect-[5/2] object-contain"
+            className="w-full aspect-[5/2] object-contain drop-shadow-2xl"
             src={Bus2}
             alt='bus img'
             initial="initial"

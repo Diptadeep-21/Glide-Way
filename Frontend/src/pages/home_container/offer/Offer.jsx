@@ -59,7 +59,7 @@ const Offer = () => {
               </button>
             </div>
             <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              Valid till: <span className="font-medium">26th August 2025</span>
+              Valid till: <span className="font-medium">31st March 2027</span>
             </p>
           </div>
         </div>
@@ -82,7 +82,7 @@ const Offer = () => {
               </button>
             </div>
             <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              Valid till: <span className="font-medium">30th September 2025</span>
+              Valid till: <span className="font-medium">31st March 2027</span>
             </p>
           </div>
         </div>

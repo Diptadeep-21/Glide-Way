@@ -15,6 +15,7 @@ const Navbar = ({ user }) => {
     { href: "/", label: "Home" },
     { href: "/about", label: "About" },
     { href: "/bus", label: "Bus" },
+    { href: "/offer", label: "Offers" },
     { href: "/services", label: "Services" },
   ];
 
