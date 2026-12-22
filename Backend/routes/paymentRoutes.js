@@ -284,7 +284,6 @@ router.post('/create-checkout-session', authenticate, async (req, res) => {
 
     const stripe = getStripeClient();
     const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
       mode: 'payment',
       customer_email: booking.contactDetails.email,
       line_items: [
