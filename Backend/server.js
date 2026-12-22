@@ -12,6 +12,7 @@ const { Server } = require('socket.io');
 
 const swaggerSpec = require('./config/swagger');
 const { startSeatLockCleanupJob } = require('./utils/seatLockCleanup');
+const { seedDemoBuses } = require('./utils/seedDemoBuses');
 const authRoutes = require('./routes/auth');
 const busRoutes = require('./routes/bus');
 const uploadRoutes = require('./routes/upload');
@@ -475,6 +476,7 @@ if (process.env.NODE_ENV !== 'test') {
     .then(() => {
       console.log('MongoDB connected');
       startSeatLockCleanupJob();
+      seedDemoBuses();
     })
     .catch((err) => console.error('MongoDB connection error:', err));
 

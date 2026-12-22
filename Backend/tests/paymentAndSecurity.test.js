@@ -43,6 +43,7 @@ const User = require('../models/User');
 const Bus = require('../models/Bus');
 const Booking = require('../models/Booking');
 const { cleanupExpiredSeatLocks } = require('../utils/seatLockCleanup');
+const { seedDemoBuses, DEMO_BUS_TEMPLATES } = require('../utils/seedDemoBuses');
 
 let mongoServer;
 let passengerToken;
@@ -219,5 +220,29 @@ describe('Security & Stripe Payment Integration', () => {
     const updated = await Booking.findById(expiredBooking._id);
     expect(updated.status).toBe('cancelled');
     expect(updated.paymentStatus).toBe('failed');
+  });
+
+  test('seedDemoBuses seeds famous routes idempotently and search returns results', async () => {
+    await seedDemoBuses();
+    // Calling a second time must not duplicate demo buses
+    await seedDemoBuses();
+
+    const demoCount = await Bus.countDocuments({ busNumber: { $regex: /^GW-DEMO-/ } });
+    expect(demoCount).toBe(DEMO_BUS_TEMPLATES.length);
+
+    // Case-insensitive search without date returns upcoming buses
+    const searchRes = await request(app).get('/api/bus/search?from=kolkata&to=digha');
+    expect(searchRes.status).toBe(200);
+    expect(searchRes.body.buses.length).toBeGreaterThanOrEqual(2);
+    expect(typeof searchRes.body.buses[0].availableSeats).toBe('number');
+
+    // Popular routes endpoint returns active routes
+    const popRes = await request(app).get('/api/bus/popular-routes');
+    expect(popRes.status).toBe(200);
+    expect(popRes.body.routes.length).toBeGreaterThan(0);
+
+    // Invalid bus ID returns 400 cleanly instead of 500
+    const badIdRes = await request(app).get('/api/bus/not-a-valid-id');
+    expect(badIdRes.status).toBe(400);
   });
 });

@@ -1,4 +1,6 @@
 const express = require('express');
+const mongoose = require('mongoose');
+const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const router = express.Router();
 const authenticate = require('../middleware/auth');
@@ -7,6 +9,19 @@ const Bus = require('../models/Bus');
 const { getAssignedBuses, getBookingsByBus } = require('../controllers/bookingController');
 const restrictTo = require('../middleware/restrictTo');
 const uploadToCloudinary = require('../utils/cloudinaryUpload');
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const getOptionalUserFromReq = (req) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  try {
+    const token = authHeader.split(' ')[1];
+    return jwt.verify(token, process.env.JWT_SECRET || 'your_jwt_secret');
+  } catch {
+    return null;
+  }
+};
 
 const getImageUrl = (image) => {
   if (!image) return null;
@@ -110,6 +125,14 @@ router.post('/:id/reserve-seats', authenticate, async (req, res) => {
   try {
     const { seats } = req.body;
     const userId = req.user.id;
+
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid bus ID' });
+    }
+    if (!Array.isArray(seats) || seats.length === 0) {
+      return res.status(400).json({ error: 'At least one seat must be selected' });
+    }
+
     const bus = await Bus.findById(req.params.id);
 
     if (!bus) {
@@ -117,23 +140,33 @@ router.post('/:id/reserve-seats', authenticate, async (req, res) => {
     }
 
     const busDate = new Date(bus.date).toISOString().split('T')[0];
+    const now = new Date();
     const bookings = await Booking.find({
       busId: bus._id,
       travelDate: {
-        $gte: new Date(busDate),
-        $lt: new Date(new Date(busDate).getTime() + 24 * 60 * 60 * 1000),
+        $gte: new Date(`${busDate}T00:00:00.000Z`),
+        $lte: new Date(`${busDate}T23:59:59.999Z`),
       },
       status: 'confirmed',
     });
 
-    const bookedSeats = [...new Set(bookings.flatMap(booking => booking.seatsBooked))];
+    const activePendingBookings = await Booking.find({
+      busId: bus._id,
+      status: 'pending',
+      paymentStatus: 'pending',
+      lockExpiresAt: { $gt: now },
+      userId: { $ne: userId },
+    }).select('seatsBooked');
 
-    const now = new Date();
-    const pendingSeats = [...new Set(
-      bus.pendingBookings
-        .filter(pb => pb.userId.toString() !== userId && pb.expiresAt > now)
+    const bookedSeats = [...new Set(bookings.flatMap(booking => booking.seatsBooked))];
+    const pendingBookingSeats = activePendingBookings.flatMap(b => b.seatsBooked);
+
+    const pendingSeats = [...new Set([
+      ...pendingBookingSeats,
+      ...(bus.pendingBookings || [])
+        .filter(pb => pb.userId?.toString() !== userId && pb.expiresAt > now)
         .flatMap(pb => pb.seats)
-    )];
+    ])];
 
     const allTakenSeats = [...new Set([...bookedSeats, ...pendingSeats])];
     const conflictingSeats = seats.filter(seat => allTakenSeats.includes(seat));
@@ -385,13 +418,16 @@ router.put('/:id', authenticate, upload.single('image'), async (req, res) => {
 // Get all buses (admin/public view)
 router.get('/all', async (req, res) => {
   try {
-    console.log('Received request to /api/bus/all'); // Log when the request is received
-    const buses = await Bus.find();
-    console.log('Raw buses from MongoDB:', buses); // Log the raw query result
+    const now = new Date();
+    const buses = await Bus.find().sort({ departureTime: 1 });
     const busesWithDetails = buses.map(bus => {
-      console.log('Processing bus:', bus); // Log each bus being processed
+      const activePending = (bus.pendingBookings || [])
+        .filter(pb => pb.expiresAt > now)
+        .flatMap(pb => pb.seats);
+      const takenCount = new Set([...(bus.bookedSeats || []), ...activePending]).size;
       return {
         ...bus.toObject(),
+        availableSeats: Math.max(0, bus.totalSeats - takenCount),
         imageUrl: getImageUrl(bus.image),
         currentLocation: bus.currentLocation,
         isTrackingEnabled: bus.isTrackingEnabled,
@@ -399,10 +435,42 @@ router.get('/all', async (req, res) => {
         boardingPoints: bus.boardingPoints
       };
     });
-    console.log('Buses with details to send:', busesWithDetails); // Log the final response
     res.json({ buses: busesWithDetails });
   } catch (err) {
     console.error('Error fetching all buses:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// GET /api/bus/popular-routes - Quick route suggestions for search
+router.get('/popular-routes', async (req, res) => {
+  try {
+    const now = new Date();
+    const routes = await Bus.aggregate([
+      { $match: { destinationTime: { $gt: now } } },
+      {
+        $group: {
+          _id: { source: '$source', destination: '$destination' },
+          minFare: { $min: '$fare' },
+          nextDate: { $min: '$date' },
+          busCount: { $sum: 1 },
+        },
+      },
+      { $sort: { busCount: -1, minFare: 1 } },
+      { $limit: 8 },
+    ]);
+
+    res.json({
+      routes: routes.map((r) => ({
+        from: r._id.source,
+        to: r._id.destination,
+        minFare: r.minFare,
+        nextDate: r.nextDate,
+        busCount: r.busCount,
+      })),
+    });
+  } catch (err) {
+    console.error('Error fetching popular routes:', err);
     res.status(500).json({ error: 'Server error' });
   }
 });
@@ -412,38 +480,46 @@ router.get('/search', async (req, res) => {
   try {
     const { from, to, date } = req.query;
 
-    if (!from || !to || !date) {
-      return res.status(400).json({ error: 'Missing query parameters' });
+    if (!from || !to) {
+      return res.status(400).json({ error: 'Source and destination are required' });
     }
 
-    // Trim and lowercase source & destination for robust match
-    const trimmedFrom = from.trim().toLowerCase();
-    const trimmedTo = to.trim().toLowerCase();
+    const fromRegex = new RegExp(escapeRegex(from.trim()), 'i');
+    const toRegex = new RegExp(escapeRegex(to.trim()), 'i');
+    const now = new Date();
 
-    // Normalize the input date to a full day range
-    const travelDate = new Date(date);
-    if (isNaN(travelDate)) {
-      return res.status(400).json({ error: 'Invalid date format' });
+    const query = {
+      source: { $regex: fromRegex },
+      destination: { $regex: toRegex },
+    };
+
+    if (date) {
+      const parsed = new Date(date);
+      if (isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: 'Invalid date format' });
+      }
+      const dateStr = parsed.toISOString().split('T')[0];
+      query.date = {
+        $gte: new Date(`${dateStr}T00:00:00.000Z`),
+        $lte: new Date(`${dateStr}T23:59:59.999Z`),
+      };
+    } else {
+      query.destinationTime = { $gt: now };
     }
-    const startOfDay = new Date(travelDate.setHours(0, 0, 0, 0));
-    const endOfDay = new Date(travelDate.setHours(23, 59, 59, 999));
 
-    // Fetch buses matching source, destination, and exact date
-    const buses = await Bus.find({
-      $expr: {
-        $and: [
-          { $eq: [{ $toLower: { $trim: { input: "$source" } } }, trimmedFrom] },
-          { $eq: [{ $toLower: { $trim: { input: "$destination" } } }, trimmedTo] },
-          { $gte: ["$date", startOfDay] },
-          { $lt: ["$date", endOfDay] },
-        ],
-      },
+    const buses = await Bus.find(query).sort({ departureTime: 1 });
+
+    const busesWithDetails = buses.map((bus) => {
+      const activePending = (bus.pendingBookings || [])
+        .filter((pb) => pb.expiresAt > now)
+        .flatMap((pb) => pb.seats);
+      const takenCount = new Set([...(bus.bookedSeats || []), ...activePending]).size;
+      return {
+        ...bus.toObject(),
+        availableSeats: Math.max(0, bus.totalSeats - takenCount),
+        imageUrl: getImageUrl(bus.image),
+      };
     });
-
-    const busesWithDetails = buses.map((bus) => ({
-      ...bus.toObject(),
-      imageUrl: getImageUrl(bus.image),
-    }));
 
     res.json({ buses: busesWithDetails });
   } catch (err) {
@@ -578,53 +654,63 @@ router.delete('/:id', authenticate, async (req, res) => {
 // Get bus by ID
 router.get('/:id', async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid bus ID format' });
+    }
+
     const bus = await Bus.findById(req.params.id).populate('driverId', 'name');
     if (!bus) return res.status(404).json({ error: 'Bus not found' });
 
+    const optionalUser = req.user || getOptionalUserFromReq(req);
     const busDate = new Date(bus.date).toISOString().split('T')[0];
+    const now = new Date();
+
     const bookings = await Booking.find({
       busId: bus._id,
       travelDate: {
-        $gte: new Date(busDate),
-        $lt: new Date(new Date(busDate).getTime() + 24 * 60 * 60 * 1000),
+        $gte: new Date(`${busDate}T00:00:00.000Z`),
+        $lte: new Date(`${busDate}T23:59:59.999Z`),
       },
       status: 'confirmed',
     });
 
+    const activePendingBookings = await Booking.find({
+      busId: bus._id,
+      status: 'pending',
+      paymentStatus: 'pending',
+      lockExpiresAt: { $gt: now },
+    }).select('seatsBooked userId');
+
     const bookedSeats = [...new Set(bookings.flatMap(booking => booking.seatsBooked))];
 
-    const now = new Date();
-    const pendingSeats = [...new Set(
-      bus.pendingBookings
+    const pendingSeats = [...new Set([
+      ...activePendingBookings.flatMap(b => b.seatsBooked),
+      ...(bus.pendingBookings || [])
         .filter(pb => pb.expiresAt > now)
-        .flatMap(pb => pb.seats)
-    )];
+        .flatMap(pb => pb.seats),
+    ])];
 
-    const userPendingSeats = req.user
-      ? [...new Set(
-        bus.pendingBookings
-          .filter(pb => pb.userId?.toString() === req.user.id && pb.expiresAt > now)
-          .flatMap(pb => pb.seats)
-      )]
+    const userPendingSeats = optionalUser
+      ? [...new Set([
+          ...activePendingBookings
+            .filter(b => b.userId?.toString() === optionalUser.id)
+            .flatMap(b => b.seatsBooked),
+          ...(bus.pendingBookings || [])
+            .filter(pb => pb.userId?.toString() === optionalUser.id && pb.expiresAt > now)
+            .flatMap(pb => pb.seats),
+        ])]
       : [];
 
     const allTakenSeats = [...new Set([...bookedSeats, ...pendingSeats])];
 
     if (JSON.stringify(bus.bookedSeats) !== JSON.stringify(bookedSeats)) {
-      console.warn(
-        `Discrepancy in bookedSeats for bus ${bus._id}: ` +
-        `Database bookedSeats = ${JSON.stringify(bus.bookedSeats)}, ` +
-        `Calculated bookedSeats = ${JSON.stringify(bookedSeats)}`
-      );
       await Bus.findByIdAndUpdate(bus._id, { bookedSeats });
     }
-
-    console.log(`Bus ${bus._id} - Confirmed booked seats: ${bookedSeats}, Pending seats: ${pendingSeats}, User pending seats: ${userPendingSeats}`);
 
     res.json({
       bus: {
         ...bus.toObject(),
-        bookings, // Include full bookings array
+        bookings,
         departureTime: bus.departureTime,
         destinationTime: bus.destinationTime,
         bookedSeats,

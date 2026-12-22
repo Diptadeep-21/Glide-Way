@@ -108,7 +108,7 @@ const Checkout = () => {
           return;
         }
 
-        const busId = currentState.busDetails._id || currentState.busId;
+        const busId = currentState.busId || currentState.busDetails?._id;
         if (!busId || !isValidObjectId(busId)) {
           console.error('Invalid busId:', busId);
           toast.error('Invalid bus ID format. Please select a bus again.');
@@ -120,7 +120,7 @@ const Checkout = () => {
         const token = localStorage.getItem('token');
         if (!token) {
           sessionStorage.setItem('checkoutState', JSON.stringify(currentState));
-          navigate('/login', { state: currentState });
+          navigate('/login', { state: { from: '/checkout', checkoutData: currentState } });
           return;
         }
 
@@ -171,14 +171,14 @@ const Checkout = () => {
         setUserDetails(userResponse.data);
         setBookingData(currentState);
         setBusData(bus);
-        sessionStorage.removeItem('checkoutState');
+        sessionStorage.setItem('checkoutState', JSON.stringify(currentState));
       } catch (error) {
         console.error('Error fetching data:', {
           message: error.message,
           status: error.response?.status,
           data: error.response?.data,
         });
-        alert(`Failed to load booking data: ${error.message || 'Unknown error'}`);
+        toast.error(`Failed to load booking data: ${error.message || 'Unknown error'}`);
         navigate('/');
       } finally {
         setLoading(false);

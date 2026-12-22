@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import toast from 'react-hot-toast';
 
 const Login = () => {
   const [email, setEmail] = useState('');
@@ -21,18 +22,24 @@ const Login = () => {
       const data = await res.json();
 
       if (!res.ok) {
-        alert(data.message || 'Login failed');
+        toast.error(data.message || 'Login failed');
         return;
       }
 
       localStorage.setItem('token', data.token);
       localStorage.setItem('user', JSON.stringify(data.user));
+      toast.success('Logged in successfully!');
 
-      const from = location.state?.from?.pathname || '/';
-      navigate(from, { replace: true });
+      const fromState = location.state?.from;
+      const redirectPath =
+        (typeof fromState === 'string' ? fromState : fromState?.pathname) || '/';
+      navigate(redirectPath, {
+        replace: true,
+        state: location.state?.checkoutData || undefined,
+      });
     } catch (err) {
       console.error(err);
-      alert('An error occurred during login.');
+      toast.error('An error occurred during login.');
     }
   };
 

@@ -20,7 +20,8 @@ const BookingSummary = () => {
         const token = localStorage.getItem('token');
         if (!token) throw new Error('Please log in to view booking');
 
-        const bookingRes = await axios.get(`${import.meta.env.VITE_API_BASE_URL}/api/bookings/${id}`, {
+        const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+        const bookingRes = await axios.get(`${apiBase}/api/bookings/${id}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
 
@@ -29,7 +30,7 @@ const BookingSummary = () => {
 
         if (!bookingData.busId) throw new Error('Bus ID not found in booking data');
 
-        const busRes = await axios.get(`${import.meta.env.VITE_API_BASE_URL}/api/bus/${bookingData.busId}`, {
+        const busRes = await axios.get(`${apiBase}/api/bus/${bookingData.busId}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
 

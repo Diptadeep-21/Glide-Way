@@ -128,7 +128,9 @@ const Detail = () => {
   useEffect(() => {
     const fetchBusDetails = async () => {
       try {
-        const response = await axios.get(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'}/api/bus/${id}`);
+        const token = localStorage.getItem('token');
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const response = await axios.get(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'}/api/bus/${id}`, { headers });
         const data = response.data.bus;
 
         if (!data || typeof data !== 'object') {
@@ -155,8 +157,12 @@ const Detail = () => {
           throw new Error('Invalid date format');
         }
 
+        const userPending = data.userPendingSeats || [];
+        const allTaken = (data.allTakenSeats || data.bookedSeats || []).filter(
+          (seat) => !userPending.includes(seat)
+        );
         setBus(data);
-        setBookedSeats(data.bookedSeats || []);
+        setBookedSeats(allTaken);
       } catch (err) {
         console.error('Error fetching bus:', err.message);
         setError(err.message);
@@ -210,16 +216,7 @@ const Detail = () => {
       if (seats?.length > 0) setSelectedSeats(seats);
       navigate(location.pathname, { replace: true, state: {} });
     }
-
-    // Initialize group booking state based on selected seats
-    if (selectedSeats.length >= 2) {
-      setIsGroupBooking(true);
-      setGroupMembers(Array(selectedSeats.length - 1).fill({ email: '' }));
-    } else {
-      setIsGroupBooking(false);
-      setGroupMembers([]);
-    }
-  }, [bus, location.state, navigate, location.pathname, selectedSeats]);
+  }, [bus, location.state, navigate, location.pathname]);
 
   useEffect(() => {
     if (!bus) return;
@@ -230,12 +227,12 @@ const Detail = () => {
     const fareDetails = calculateDynamicFare(bus.fare, selectedSeats, bus, bus.date);
     setTotalFare(fareDetails.totalFare);
 
-    if (selectedSeats.length >= 4) {
+    if (selectedSeats.length >= 2) {
       setIsGroupBooking(true);
-      setGroupMembers(Array(selectedSeats.length - 1).fill({ email: '' }));
-    } else if (selectedSeats.length >= 2) {
-      setIsGroupBooking(true);
-      setGroupMembers(Array(selectedSeats.length - 1).fill({ email: '' }));
+      setGroupMembers((prev) => {
+        const needed = selectedSeats.length - 1;
+        return Array.from({ length: needed }, (_, idx) => prev[idx] || { email: '' });
+      });
     } else {
       setIsGroupBooking(false);
       setGroupMembers([]);
@@ -290,6 +287,7 @@ const Detail = () => {
         groupMembers: isGroupBooking ? groupMembers : [],
         allowSocialTravel,
         busDetails: {
+          _id: bus._id || id,
           source: bus.source,
           destination: bus.destination,
           departureTime: bus.departureTime.toISOString(),
@@ -299,6 +297,7 @@ const Detail = () => {
         },
       };
 
+      sessionStorage.setItem('tempSelections', JSON.stringify({ selectedSeats: selectedSeats.map(Number) }));
       sessionStorage.setItem('tempCheckoutData', JSON.stringify(bookingData));
       navigate('/login', {
         state: {
@@ -366,6 +365,7 @@ const Detail = () => {
       groupMembers: isGroupBooking ? groupMembers : [],
       allowSocialTravel,
       busDetails: {
+        _id: bus._id || id,
         source: bus.source,
         destination: bus.destination,
         departureTime: bus.departureTime.toISOString(),
