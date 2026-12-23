@@ -25,7 +25,7 @@ const ResetPassword = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-neutral-100 dark:bg-neutral-900 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-transparent px-4">
       <form onSubmit={handleReset} className="bg-white dark:bg-neutral-800 shadow-md rounded p-6 max-w-md w-full space-y-4">
         <h2 className="text-xl font-bold text-center">Reset Password</h2>
         <input type="password" placeholder="New Password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full p-2 rounded border" required />

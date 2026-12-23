@@ -63,7 +63,7 @@ const Profile = () => {
     };
 
     return (
-        <div className="min-h-screen bg-neutral-100 dark:bg-neutral-900 flex items-center justify-center px-4 py-10">
+        <div className="min-h-screen bg-transparent flex items-center justify-center px-4 py-10">
             <div className="bg-white dark:bg-neutral-800 shadow-lg rounded-lg p-6 w-full max-w-md">
                 <h2 className="text-2xl font-semibold mb-4 text-center">Profile</h2>
                 <div className="space-y-4">

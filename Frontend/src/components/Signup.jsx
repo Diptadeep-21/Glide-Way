@@ -53,7 +53,7 @@ const Signup = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-neutral-100 dark:bg-neutral-900 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-transparent px-4">
       <form onSubmit={handleSubmit} className="bg-white dark:bg-neutral-800 shadow-md rounded p-6 max-w-md w-full space-y-4">
         <h2 className="text-2xl font-bold text-center text-violet-600">Create an Account</h2>
         {error && <p className="text-red-500 text-sm text-center">{error}</p>}

@@ -59,7 +59,7 @@ function Layout() {
   }, [location.key]);
 
   return (
-    <div className="w-full min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-800 dark:text-neutral-300 flex flex-col overflow-hidden">
+    <div className="w-full min-h-screen bg-gradient-to-br from-violet-100/75 via-slate-100 to-indigo-100/70 dark:from-neutral-950 dark:via-neutral-950 dark:to-neutral-950 text-neutral-800 dark:text-neutral-300 flex flex-col overflow-hidden transition-colors duration-300">
       {/* Always render Navbar */}
       <Navbar user={loggedInUser} />
 

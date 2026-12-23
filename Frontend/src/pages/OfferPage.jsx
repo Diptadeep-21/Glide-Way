@@ -104,7 +104,7 @@ const OfferPage = () => {
   };
 
   return (
-    <div className="w-full min-h-screen bg-neutral-50 dark:bg-neutral-950 pb-16">
+    <div className="w-full min-h-screen bg-transparent pb-16">
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-violet-700 via-purple-700 to-indigo-700 text-white py-14 px-4 sm:px-7 md:px-16 lg:px-28">
         <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-8">

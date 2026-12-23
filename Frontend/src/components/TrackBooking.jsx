@@ -148,7 +148,7 @@ const TrackBooking = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-gray-50 dark:bg-neutral-900">
+      <div className="flex items-center justify-center min-h-screen bg-transparent">
         <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-violet-600"></div>
       </div>
     );
@@ -156,7 +156,7 @@ const TrackBooking = () => {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-gray-50 dark:bg-neutral-900">
+      <div className="flex items-center justify-center min-h-screen bg-transparent">
         <div className="p-6 bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 rounded-lg shadow-lg">
           {error}
         </div>
@@ -177,7 +177,7 @@ const TrackBooking = () => {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
-      className="w-full px-4 sm:px-6 lg:px-8 bg-gray-50 dark:bg-neutral-900 min-h-screen pt-16"
+      className="w-full px-4 sm:px-6 lg:px-8 bg-transparent min-h-screen pt-16"
     >
       <div className="max-w-full mx-auto">
         <h2 className="text-3xl font-bold text-violet-600 dark:text-violet-400 mb-6">Track Bookings</h2>

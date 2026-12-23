@@ -421,7 +421,7 @@ const Detail = () => {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
-      className="min-h-screen bg-gradient-to-b from-violet-50 to-white dark:from-neutral-900 dark:to-neutral-800 pt-[8ch] pb-6 px-4 sm:px-6 lg:px-8"
+      className="min-h-screen bg-gradient-to-b from-violet-100/70 via-slate-100 to-indigo-100/60 dark:from-neutral-900 dark:to-neutral-800 pt-[8ch] pb-6 px-4 sm:px-6 lg:px-8"
     >
       <div className="max-w-6xl mx-auto">
         {/* Hero Section */}

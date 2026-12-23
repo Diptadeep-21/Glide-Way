@@ -5,7 +5,7 @@ const DashboardPassenger = () => {
   const navigate = useNavigate(); // Initialize navigate
 
   return (
-    <div className="min-h-screen bg-neutral-100 dark:bg-neutral-900 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-transparent flex items-center justify-center p-4">
       <div className="bg-white dark:bg-neutral-800 p-6 rounded shadow-md max-w-3xl w-full text-center">
         <h1 className="text-2xl font-bold text-violet-600 mb-4">Welcome, Passenger!</h1>
         <p className="text-neutral-600 dark:text-neutral-300 mb-4">

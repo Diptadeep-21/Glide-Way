@@ -633,7 +633,7 @@ const DashboardAdmin = () => {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="min-h-screen bg-gradient-to-b from-violet-50 to-white dark:from-neutral-900 dark:to-neutral-800 p-4 sm:p-6"
+      className="min-h-screen bg-gradient-to-b from-violet-100/70 via-slate-100 to-indigo-100/60 dark:from-neutral-900 dark:to-neutral-800 p-4 sm:p-6"
     >
       <Toaster position="top-right" />
       <h1 className="text-3xl sm:text-4xl font-bold text-violet-600 dark:text-violet-400 mb-6 text-center">
