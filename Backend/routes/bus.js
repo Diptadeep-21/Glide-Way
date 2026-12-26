@@ -9,6 +9,7 @@ const Bus = require('../models/Bus');
 const { getAssignedBuses, getBookingsByBus } = require('../controllers/bookingController');
 const restrictTo = require('../middleware/restrictTo');
 const uploadToCloudinary = require('../utils/cloudinaryUpload');
+const { rolloverExpiredBuses } = require('../utils/scheduleRollover');
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -418,6 +419,7 @@ router.put('/:id', authenticate, upload.single('image'), async (req, res) => {
 // Get all buses (admin/public view)
 router.get('/all', async (req, res) => {
   try {
+    await rolloverExpiredBuses({ throttleMs: 60 * 1000 });
     const now = new Date();
     const buses = await Bus.find().sort({ departureTime: 1 });
     const busesWithDetails = buses.map(bus => {
@@ -445,6 +447,7 @@ router.get('/all', async (req, res) => {
 // GET /api/bus/popular-routes - Quick route suggestions for search
 router.get('/popular-routes', async (req, res) => {
   try {
+    await rolloverExpiredBuses({ throttleMs: 60 * 1000 });
     const now = new Date();
     const routes = await Bus.aggregate([
       { $match: { destinationTime: { $gt: now } } },
@@ -484,14 +487,19 @@ router.get('/search', async (req, res) => {
       return res.status(400).json({ error: 'Source and destination are required' });
     }
 
+    await rolloverExpiredBuses({ throttleMs: 60 * 1000 });
+
     const fromRegex = new RegExp(escapeRegex(from.trim()), 'i');
     const toRegex = new RegExp(escapeRegex(to.trim()), 'i');
     const now = new Date();
 
-    const query = {
+    const baseQuery = {
       source: { $regex: fromRegex },
       destination: { $regex: toRegex },
     };
+
+    let buses = [];
+    let matchedOtherDates = false;
 
     if (date) {
       const parsed = new Date(date);
@@ -499,15 +507,28 @@ router.get('/search', async (req, res) => {
         return res.status(400).json({ error: 'Invalid date format' });
       }
       const dateStr = parsed.toISOString().split('T')[0];
-      query.date = {
-        $gte: new Date(`${dateStr}T00:00:00.000Z`),
-        $lte: new Date(`${dateStr}T23:59:59.999Z`),
-      };
-    } else {
-      query.destinationTime = { $gt: now };
-    }
+      buses = await Bus.find({
+        ...baseQuery,
+        date: {
+          $gte: new Date(`${dateStr}T00:00:00.000Z`),
+          $lte: new Date(`${dateStr}T23:59:59.999Z`),
+        },
+      }).sort({ departureTime: 1 });
 
-    const buses = await Bus.find(query).sort({ departureTime: 1 });
+      // If no bus matches that exact calendar date, return upcoming buses on that route
+      if (buses.length === 0) {
+        buses = await Bus.find({
+          ...baseQuery,
+          destinationTime: { $gt: now },
+        }).sort({ departureTime: 1 });
+        matchedOtherDates = buses.length > 0;
+      }
+    } else {
+      buses = await Bus.find({
+        ...baseQuery,
+        destinationTime: { $gt: now },
+      }).sort({ departureTime: 1 });
+    }
 
     const busesWithDetails = buses.map((bus) => {
       const activePending = (bus.pendingBookings || [])
@@ -521,7 +542,7 @@ router.get('/search', async (req, res) => {
       };
     });
 
-    res.json({ buses: busesWithDetails });
+    res.json({ buses: busesWithDetails, matchedOtherDates });
   } catch (err) {
     console.error('Error searching buses:', err);
     res.status(500).json({ error: 'Server error' });

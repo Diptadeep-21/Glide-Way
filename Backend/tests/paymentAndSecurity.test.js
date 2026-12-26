@@ -44,6 +44,7 @@ const Bus = require('../models/Bus');
 const Booking = require('../models/Booking');
 const { cleanupExpiredSeatLocks } = require('../utils/seatLockCleanup');
 const { seedDemoBuses, DEMO_BUS_TEMPLATES } = require('../utils/seedDemoBuses');
+const { rolloverExpiredBuses } = require('../utils/scheduleRollover');
 
 let mongoServer;
 let passengerToken;
@@ -244,5 +245,41 @@ describe('Security & Stripe Payment Integration', () => {
     // Invalid bus ID returns 400 cleanly instead of 500
     const badIdRes = await request(app).get('/api/bus/not-a-valid-id');
     expect(badIdRes.status).toBe(400);
+  });
+
+  test('rolloverExpiredBuses automatically renews expired driver buses to upcoming dates', async () => {
+    const pastDep = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const pastDest = new Date(pastDep.getTime() + 5 * 60 * 60 * 1000);
+
+    const expiredDriverBus = await Bus.create({
+      driverId: driverUser._id,
+      busName: 'Driver Auto-Renew Express',
+      busNumber: 'WB02-AUTO-01',
+      source: 'Howrah',
+      destination: 'Asansol',
+      date: pastDep,
+      departureTime: pastDep,
+      destinationTime: pastDest,
+      busType: 'AC',
+      totalSeats: 45,
+      fare: 350,
+      bookedSeats: [1, 2, 3],
+    });
+
+    const renewedCount = await rolloverExpiredBuses();
+    expect(renewedCount).toBeGreaterThanOrEqual(1);
+
+    const updatedBus = await Bus.findById(expiredDriverBus._id);
+    expect(updatedBus.departureTime.getTime()).toBeGreaterThan(Date.now());
+    expect(updatedBus.destinationTime.getTime() - updatedBus.departureTime.getTime()).toBe(5 * 60 * 60 * 1000);
+    expect(updatedBus.bookedSeats).toEqual([]);
+
+    // Exact date miss falls back to upcoming bus on that route
+    const farFutureRes = await request(app).get('/api/bus/search?from=Howrah&to=Asansol&date=2030-05-01');
+    expect(farFutureRes.status).toBe(200);
+    expect(farFutureRes.body.matchedOtherDates).toBe(true);
+    expect(farFutureRes.body.buses.length).toBe(1);
+
+    await Bus.findByIdAndDelete(expiredDriverBus._id);
   });
 });

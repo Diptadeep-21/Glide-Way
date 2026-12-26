@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 
 const Search = () => {
   const navigate = useNavigate();
@@ -70,10 +71,15 @@ const Search = () => {
 
       const busResponse = await axios.get(`${apiBase}/api/bus/search`, { params });
       const buses = busResponse.data?.buses || [];
+      const matchedOtherDates = !!busResponse.data?.matchedOtherDates;
 
       if (buses.length === 0) {
         setError('No buses found for the specified route and date. Try another date or leave date blank for all upcoming buses.');
         return;
+      }
+
+      if (matchedOtherDates) {
+        toast('No buses on that exact date — showing upcoming buses on this route.', { icon: 'ℹ️' });
       }
 
       const availableBuses = buses.filter((bus) => {

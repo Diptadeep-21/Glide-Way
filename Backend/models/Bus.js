@@ -130,6 +130,10 @@ const busSchema = new mongoose.Schema({
     type: String,
     default: () => `bus_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`, // Unique chat room ID
   },
+  autoRenewSchedule: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 busSchema.virtual('bookings', {
