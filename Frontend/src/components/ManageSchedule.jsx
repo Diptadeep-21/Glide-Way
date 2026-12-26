@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import { resolveBusImage, getBusFallbackImage } from '../utils/busImage';
 
 const ManageSchedule = () => {
   const location = useLocation();
@@ -420,21 +421,15 @@ const ManageSchedule = () => {
                 <td className="px-4 py-2 border">{bus.haltingTime || 'N/A'}</td>
                 <td className="px-4 py-2 border">{bus.boardingPoints?.join(', ') || 'N/A'}</td>
                 <td className="px-4 py-2 border">
-                  {bus.image ? (
-                    <img
-                      src={bus.imageUrl}
-                      alt="Bus"
-                      className="w-[50px] h-[50px] object-cover mx-auto rounded"
-                      onError={handleImageError}
-                    />
-                  ) : (
-                    <img
-                      src={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'}/uploads/no-image.png`}
-                      alt="No Image"
-                      className="w-[50px] h-[50px] object-cover mx-auto rounded"
-                      onError={(e) => { e.target.alt = 'No Image'; e.target.style.display = 'none'; }}
-                    />
-                  )}
+                  <img
+                    src={resolveBusImage(bus)}
+                    alt={bus.busName || 'Bus'}
+                    className="w-[50px] h-[50px] object-cover mx-auto rounded"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = getBusFallbackImage(bus.busType);
+                    }}
+                  />
                 </td>
                 <td className="px-4 py-2 border">
                   <div className="flex flex-col gap-2">

@@ -4,6 +4,7 @@ import Navbar from '../../components/navbar/Navbar';
 import Footer from '../../components/footer/Footer';
 import { FaSearch } from 'react-icons/fa';
 import axios from 'axios';
+import { resolveBusImage, getBusFallbackImage } from '../../utils/busImage';
 
 // Helper function to get window seats based on totalSeats
 const getWindowSeats = (totalSeats) => {
@@ -186,9 +187,21 @@ useEffect(() => {
                     pathname: `/bus/bus-details/${bus._id}`,
                     state: { selections: { selectedSeats: [], travelDate: bus.date } },
                   }}
-                  className="w-full bg-transparent rounded-xl p-4 shadow-md hover:shadow-lg transition"
+                  className="w-full bg-white/80 dark:bg-neutral-900/70 rounded-xl overflow-hidden shadow-md hover:shadow-lg transition flex flex-col"
                 >
-                  <div className="flex justify-between items-start gap-4">
+                  <div className="w-full h-40 bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+                    <img
+                      src={resolveBusImage(bus)}
+                      alt={bus.busName}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = getBusFallbackImage(bus.busType);
+                      }}
+                    />
+                  </div>
+                  <div className="p-4 flex justify-between items-start gap-4">
                     <div className="flex-1">
                       <h2 className="text-lg font-bold text-neutral-800 dark:text-neutral-50">
                         {bus.busName} - {bus.busNumber}

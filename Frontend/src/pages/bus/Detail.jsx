@@ -6,6 +6,7 @@ import { io } from 'socket.io-client';
 import SeatLayout54 from '../../components/seat/SeatLayout54';
 import SeatLayout45 from '../../components/seat/SeatLayout45';
 import axios from 'axios';
+import { resolveBusImage, getBusFallbackImage } from '../../utils/busImage';
 
 const socket = io(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000');
 
@@ -431,24 +432,22 @@ const Detail = () => {
           transition={{ duration: 0.4 }}
           className="relative rounded-xl overflow-hidden shadow-lg mb-4"
         >
-          <div className="relative w-full max-h-64 bg-gray-200">
+          <div className="relative w-full max-h-64 bg-gradient-to-r from-violet-100 to-indigo-100 dark:from-neutral-800 dark:to-neutral-900">
             {!imageLoaded && (
               <div className="absolute inset-0 animate-pulse bg-gray-300 rounded-xl"></div>
             )}
-            {bus.image ? (
-              <motion.img
-                src={bus.imageUrl}
-                alt={bus.busName}
-                className="w-full max-h-64 object-contain transition-transform duration-300 hover:scale-105"
-                loading="lazy"
-                onLoad={() => setImageLoaded(true)}
-                onError={() => setImageLoaded(true)}
-              />
-            ) : (
-              <div className="w-full max-h-64 bg-gradient-to-r from-violet-500 to-purple-600 flex items-center justify-center">
-                <span className="text-white text-lg font-semibold">No Image Available</span>
-              </div>
-            )}
+            <motion.img
+              src={resolveBusImage(bus)}
+              alt={bus.busName}
+              className="w-full h-64 object-contain transition-transform duration-300 hover:scale-105"
+              loading="lazy"
+              onLoad={() => setImageLoaded(true)}
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = getBusFallbackImage(bus.busType);
+                setImageLoaded(true);
+              }}
+            />
             <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent p-4">
               <h1 className="text-xl sm:text-2xl font-bold text-white drop-shadow-md">{bus.busName}</h1>
               <p className="text-sm text-white/90 drop-shadow-md">{bus.busNumber}</p>

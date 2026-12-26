@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { getBusFallbackImage } from '../utils/busImage';
 
 const EditSchedule = () => {
   const { id } = useParams();
@@ -345,7 +346,8 @@ const EditSchedule = () => {
               alt="Current Bus"
               className="w-32 h-32 mt-4 object-cover rounded-lg shadow-md"
               onError={(e) => {
-                e.target.src = `${import.meta.env.VITE_API_BASE_URL}/uploads/no-image.png`;
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = getBusFallbackImage(formData.busType);
               }}
             />
           )}
